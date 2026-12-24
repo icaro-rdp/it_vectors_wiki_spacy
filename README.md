@@ -64,10 +64,12 @@ sbatch slurm/preprocess_wiki.slurm
 
 ### Training word embeddings
 
-The DIPSEN HPC training pipeline ([`slurm/train_glove_50d.slurm`](slurm/train_glove_50d.slurm)) compiles pinned `stanfordnlp/GloVe` (`52f7dbc5`) with `gnu15/15.2.0` and portable `-march=x86-64-v2` into a job-local build directory, enforces the `>= 130 GB` free-space guard, executes all four stages (`vocab_count`, `cooccur`, `shuffle` with immediate `cooccurrence.bin` cleanup, `glove`), compresses output via `pigz`, and validates vectors plus writes `manifest.json` using [`validate_glove_vectors.py`](validate_glove_vectors.py):
+DIPSEN compute nodes omit `glibc-devel` and `make`, so compile the pinned `stanfordnlp/GloVe` (`52f7dbc5`) binaries once on the login node with `gnu15/15.2.0` and portable `-march=x86-64-v2` into `work/glove_build` before submitting [`slurm/train_glove_50d.slurm`](slurm/train_glove_50d.slurm). The batch job verifies those executables exist, enforces the `>= 130 GB` free-space guard, executes all four stages (`vocab_count`, `cooccur`, `shuffle` with immediate `cooccurrence.bin` cleanup, `glove`), compresses output via `pigz`, and validates vectors plus writes `manifest.json` using [`validate_glove_vectors.py`](validate_glove_vectors.py):
 
 ```bash
-mkdir -p logs
+module load gnu15/15.2.0
+mkdir -p work/glove_build logs
+make -C GloVe BUILDDIR="$PWD/work/glove_build" CPU_ARCHITECTURE_FLAGS="-march=x86-64-v2"
 sbatch slurm/train_glove_50d.slurm
 ```
 

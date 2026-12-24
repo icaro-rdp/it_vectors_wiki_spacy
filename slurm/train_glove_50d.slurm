@@ -9,11 +9,12 @@
 #SBATCH --mem=96G
 #SBATCH --time=08:00:00
 #
-# Compile pinned stanfordnlp/GloVe (52f7dbc5) with GCC 15 + portable
-# -march=x86-64-v2 and train strictly native 50D Italian Wikipedia GloVe
-# vectors (itwiki_2026_glove_50d) on DIPSEN all-compute-cpu.
+# Run pre-built portable stanfordnlp/GloVe (52f7dbc5) binaries (compiled once
+# on the login node with gnu15/15.2.0 + -march=x86-64-v2 because DIPSEN compute
+# nodes omit glibc-devel and make) to train strictly native 50D Italian
+# Wikipedia GloVe vectors (itwiki_2026_glove_50d) on DIPSEN all-compute-cpu.
 #
-# Submit from repository root after `mkdir -p logs`:
+# Submit from repository root after building work/glove_build and `mkdir -p logs`:
 #   sbatch slurm/train_glove_50d.slurm
 
 set -euo pipefail
@@ -57,7 +58,7 @@ NUM_THREADS="${SLURM_CPUS_PER_TASK:-16}"
 
 JOB_ID="${SLURM_JOB_ID:-local}"
 NODE_NAME="$(hostname)"
-BUILD_DIR="$WORK_DIR/glove_tmp/build_${JOB_ID}"
+BUILD_DIR="${GLOVE_BUILD_DIR:-$WORK_DIR/glove_build}"
 VOCAB_FILE="$ARTIFACT_DIR/vocab.txt"
 TRAIN_LOG="$ARTIFACT_DIR/train.log"
 MANIFEST_FILE="$ARTIFACT_DIR/manifest.json"
@@ -113,22 +114,19 @@ echo "FORK_COMMIT=${FORK_COMMIT}"
 echo "GLOVE_COMMIT=${GLOVE_COMMIT}"
 echo "CPU_ARCH_FLAGS=${CPU_ARCH_FLAGS}"
 
-JOB_START_SECONDS=$SECONDS
-
-# Compile pinned GloVe directly with gcc (compute nodes omit make) into a
-# job-local build dir so the submodule tree stays clean. Flags match GloVe/Makefile.
-STAGE_START=$SECONDS
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
-SRC_DIR="$REPO_DIR/GloVe/src"
-GLOVE_CFLAGS=(-pthread -O3 "$CPU_ARCH_FLAGS" -funroll-loops -Wall -Wextra -Wpedantic)
-GLOVE_LDLIBS=(-lm -pthread)
-gcc -c "$SRC_DIR/common.c" -o "$BUILD_DIR/common.o" "${GLOVE_CFLAGS[@]}"
-for mod in vocab_count cooccur shuffle glove; do
-    gcc -c "$SRC_DIR/${mod}.c" -o "$BUILD_DIR/${mod}.o" "${GLOVE_CFLAGS[@]}"
-    gcc "$BUILD_DIR/${mod}.o" "$BUILD_DIR/common.o" -o "$BUILD_DIR/${mod}" "${GLOVE_CFLAGS[@]}" "${GLOVE_LDLIBS[@]}"
+# Verify pre-built GloVe executables exist (built once on login node because
+# DIPSEN compute nodes omit glibc-devel and make).
+for bin in vocab_count cooccur shuffle glove; do
+    if [[ ! -x "$BUILD_DIR/$bin" ]]; then
+        echo "ERROR: Missing executable $BUILD_DIR/$bin" >&2
+        echo "Build once on login node:" >&2
+        echo "  module load gnu15/15.2.0 && mkdir -p \"$BUILD_DIR\" && make -C \"$REPO_DIR/GloVe\" BUILDDIR=\"$BUILD_DIR\" CPU_ARCHITECTURE_FLAGS=\"$CPU_ARCH_FLAGS\"" >&2
+        exit 1
+    fi
 done
-BUILD_SECONDS=$(( SECONDS - STAGE_START ))
+
+JOB_START_SECONDS=$SECONDS
+BUILD_SECONDS=0
 
 CMD_VOCAB="$BUILD_DIR/vocab_count -min-count $VOCAB_MIN_COUNT -verbose $VERBOSE < $CORPUS > $VOCAB_FILE"
 CMD_COOCCUR="$BUILD_DIR/cooccur -memory $MEMORY -vocab-file $VOCAB_FILE -verbose $VERBOSE -window-size $WINDOW_SIZE -overflow-file $OVERFLOW_PREFIX < $CORPUS > $COOCCURRENCE_FILE"
@@ -226,7 +224,7 @@ EOF
 CLI_COMMANDS_JSON=$("${PYTHON_CMD[@]}" -c '
 import json, sys
 print(json.dumps({
-    "build": f"gcc -pthread -O3 {sys.argv[3]} -funroll-loops -Wall -Wextra -Wpedantic {sys.argv[1]}/GloVe/src/{{common,vocab_count,cooccur,shuffle,glove}}.c -> {sys.argv[2]}",
+    "build": f"make -C {sys.argv[1]}/GloVe BUILDDIR={sys.argv[2]} CPU_ARCHITECTURE_FLAGS={sys.argv[3]} (pre-built once on login node; compute nodes omit glibc-devel and make)",
     "vocab_count": sys.argv[4],
     "cooccur": sys.argv[5],
     "shuffle": sys.argv[6],
@@ -274,10 +272,10 @@ fi
     --total-wall-seconds "$TOTAL_WALL_SECONDS" \
     "${PREPROCESS_ARGS[@]}"
 
-# Remove only redundant uncompressed vectors and job-local build dir.
-# Retain cooccurrence.shuf.bin, tokenized corpus, and raw dump until #62 sign-off.
+# Remove only redundant uncompressed vectors.
+# Preserve pre-built work/glove_build, cooccurrence.shuf.bin, tokenized corpus,
+# and raw dump until #62 sign-off.
 rm -f "$VECTORS_TXT"
-rm -rf "$BUILD_DIR"
 
 echo "=== POST-RUN VERIFICATION ==="
 ls -lh "$ARTIFACT_DIR"
