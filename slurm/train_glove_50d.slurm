@@ -90,7 +90,7 @@ if [[ ! -s "$CORPUS" ]]; then
     exit 1
 fi
 
-for tool in gcc make pigz git; do
+for tool in gcc pigz git; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "ERROR: Required tool not found on PATH: $tool" >&2
         exit 1
@@ -115,11 +115,19 @@ echo "CPU_ARCH_FLAGS=${CPU_ARCH_FLAGS}"
 
 JOB_START_SECONDS=$SECONDS
 
-# Compile pinned GloVe into a job-local build dir so the submodule tree stays clean.
+# Compile pinned GloVe directly with gcc (compute nodes omit make) into a
+# job-local build dir so the submodule tree stays clean. Flags match GloVe/Makefile.
 STAGE_START=$SECONDS
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
-make -C "$REPO_DIR/GloVe" BUILDDIR="$BUILD_DIR" CPU_ARCHITECTURE_FLAGS="$CPU_ARCH_FLAGS"
+SRC_DIR="$REPO_DIR/GloVe/src"
+GLOVE_CFLAGS=(-pthread -O3 "$CPU_ARCH_FLAGS" -funroll-loops -Wall -Wextra -Wpedantic)
+GLOVE_LDLIBS=(-lm -pthread)
+gcc -c "$SRC_DIR/common.c" -o "$BUILD_DIR/common.o" "${GLOVE_CFLAGS[@]}"
+for mod in vocab_count cooccur shuffle glove; do
+    gcc -c "$SRC_DIR/${mod}.c" -o "$BUILD_DIR/${mod}.o" "${GLOVE_CFLAGS[@]}"
+    gcc "$BUILD_DIR/${mod}.o" "$BUILD_DIR/common.o" -o "$BUILD_DIR/${mod}" "${GLOVE_CFLAGS[@]}" "${GLOVE_LDLIBS[@]}"
+done
 BUILD_SECONDS=$(( SECONDS - STAGE_START ))
 
 CMD_VOCAB="$BUILD_DIR/vocab_count -min-count $VOCAB_MIN_COUNT -verbose $VERBOSE < $CORPUS > $VOCAB_FILE"
@@ -218,7 +226,7 @@ EOF
 CLI_COMMANDS_JSON=$("${PYTHON_CMD[@]}" -c '
 import json, sys
 print(json.dumps({
-    "build": f"make -C {sys.argv[1]}/GloVe BUILDDIR={sys.argv[2]} CPU_ARCHITECTURE_FLAGS={sys.argv[3]}",
+    "build": f"gcc -pthread -O3 {sys.argv[3]} -funroll-loops -Wall -Wextra -Wpedantic {sys.argv[1]}/GloVe/src/{{common,vocab_count,cooccur,shuffle,glove}}.c -> {sys.argv[2]}",
     "vocab_count": sys.argv[4],
     "cooccur": sys.argv[5],
     "shuffle": sys.argv[6],
