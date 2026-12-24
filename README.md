@@ -25,9 +25,9 @@ This fork modernizes the extraction, tokenization, and GloVe training pipeline t
 
 ## Native 50D GloVe Recipe
 
-Upstream `2_train.sh` parity, except `VECTOR_SIZE=50`:
+Upstream `2_train.sh` hyperparameters, except `VECTOR_SIZE=50` (with HPC co-occurrence buffer override `MEMORY=64.0` vs. upstream `4.0`):
 
-- **Corpus & tokenization:** cased, punctuation preserved, `spacy.blank("it")` (`nlp.make_doc(line)` -> `' '.join(tok.text for tok in doc if not tok.is_space)`)
+- **Corpus & tokenization:** cased, punctuation preserved, `spacy.blank("it")` (`nlp.make_doc(line)` -> `' '.join(w.text for w in tokens)`)
 - **GloVe hyperparameters:** `VOCAB_MIN_COUNT=5`, `WINDOW_SIZE=15`, `X_MAX=10`, `MAX_ITER=15`, `VECTOR_SIZE=50`, `BINARY=0`, `WRITE_HEADER=1`, `MEMORY=64.0`
 
 **Comparison note:** Compared to the archived 300D model (`martino_mensio_italian_glove`, Header `758358 300`), `itwiki_2026_glove_50d` reflects both a newer Wikipedia snapshot (`20261201` vs. `2017`/`2020`) and spaCy v3-vs-v2 tokenization rules.
@@ -35,7 +35,7 @@ Upstream `2_train.sh` parity, except `VECTOR_SIZE=50`:
 ## DIPSEN HPC Workspace & Storage Policy
 
 - **Clone path:** `~/icaro_projects/it_vectors_wiki_spacy` (with `--init GloVe` only; do not vendor `wikiextractor`).
-- **`WORK_DIR` default:** `~/icaro_projects/it_vectors_wiki_spacy/work` (override via `WORK_DIR` env var). Every staging/pipeline script enforces a pre-flight `df -BG` guard aborting if `< 130 GB` free.
+- **`WORK_DIR` default:** `~/icaro_projects/it_vectors_wiki_spacy/work` (override via `WORK_DIR` env var). All staging and HPC pipeline scripts must enforce a pre-flight `df -BG` guard aborting if `< 130 GB` free.
 - **Stage-by-stage cleanup:**
   1. Delete `$WORK_DIR/extracted_json` after tokenization succeeds.
   2. Delete `cooccurrence.bin` immediately after `shuffle` succeeds and passes non-zero size verification.
