@@ -1,21 +1,60 @@
-# Italian word embeddings
+# Italian word embeddings (`itwiki_2026_glove_50d`)
 
-## Data source
+Public MIT fork [`icaro-rdp/it_vectors_wiki_spacy`](https://github.com/icaro-rdp/it_vectors_wiki_spacy) of [`MartinoMensio/it_vectors_wiki_spacy`](https://github.com/MartinoMensio/it_vectors_wiki_spacy) (`master`, pushed `2020-04-01`, MIT; original `LICENSE` preserved verbatim).
+
+This fork modernizes the extraction, tokenization, and GloVe training pipeline to produce native **50-dimensional** cased Italian Wikipedia GloVe vectors (`itwiki_2026_glove_50d`) on DIPSEN HPC (`all-compute-cpu`, pure CPU).
+
+## Pinned Dependencies & Provenance
+
+| Component | Source / Pin | License | Notes |
+| --- | --- | --- | --- |
+| Upstream repo | `MartinoMensio/it_vectors_wiki_spacy` (`master`, `2020-04-01`) | MIT | Original scripts and `questions-words-ITA.txt` (19 sections, 19,791 questions) |
+| `GloVe` submodule | `stanfordnlp/GloVe` @ `52f7dbc512be3f72e9c11e7cbb19dfdfa4651e9c` (`2025-07-27`) | Apache-2.0 | Upgraded from `6f4060174a7939263eae384d35e086ea76281ddb`; fixes GCC 15 C23 build (`d8173f79`), `static inline check_nan` (`b3154ea0`), large `-memory` overflow (`a6f2b947`), and `shuffle.c` off-by-one (`527df091`) |
+| `wikiextractor` | PyPI `wikiextractor==3.1.0` (`WikiExtractor/wikiextractor` `v3.1.0`, `2026-08-10`) | AGPL-3.0 | External CLI dependency managed by `uv` (never vendored); replaces removed 2017 `MartinoMensio/wikiextractor` v2.75 (`53732bf0`) |
+| `spacy-dev-resources` | `explosion/spacy-dev-resources` (`cedebe0a`) | MIT | Left uninitialized / unused |
+| Runtime | Python `3.12` via `uv`, `spacy>=3.7,<4`, `gensim>=4.3`, `numpy`, `tqdm` | Various | Standalone `pyproject.toml` + `uv.lock` |
+
+## Pinned Wikipedia Dump
+
+- **URL:** `https://dumps.wikimedia.org/itwiki/20261201/itwiki-20261201-pages-articles.xml.bz2`
+- **Byte size:** `4,309,565,871`
+- **Last-Modified:** `Tue, 01 Dec 2026 19:38:48 GMT`
+- **MediaWiki / schema:** `1.48.0-wmf.6`, `export-0.11`
+- **Official Wikimedia SHA-1:** `fd849d2ca2b72c1b20d02e8b3e8e4e55106b2dab`
+- **SHA-256:** *(pending verification on DIPSEN compute node)*
+
+## Native 50D GloVe Recipe
+
+Upstream `2_train.sh` parity, except `VECTOR_SIZE=50`:
+
+- **Corpus & tokenization:** cased, punctuation preserved, `spacy.blank("it")` (`nlp.make_doc(line)` -> `' '.join(tok.text for tok in doc if not tok.is_space)`)
+- **GloVe hyperparameters:** `VOCAB_MIN_COUNT=5`, `WINDOW_SIZE=15`, `X_MAX=10`, `MAX_ITER=15`, `VECTOR_SIZE=50`, `BINARY=0`, `WRITE_HEADER=1`, `MEMORY=64.0`
+
+**Comparison note:** Compared to the archived 300D model (`martino_mensio_italian_glove`, Header `758358 300`), `itwiki_2026_glove_50d` reflects both a newer Wikipedia snapshot (`20261201` vs. `2017`/`2020`) and spaCy v3-vs-v2 tokenization rules.
+
+## DIPSEN HPC Workspace & Storage Policy
+
+- **Clone path:** `~/icaro_projects/it_vectors_wiki_spacy` (with `--init GloVe` only; do not vendor `wikiextractor`).
+- **`WORK_DIR` default:** `~/icaro_projects/it_vectors_wiki_spacy/work` (override via `WORK_DIR` env var). Every staging/pipeline script enforces a pre-flight `df -BG` guard aborting if `< 130 GB` free.
+- **Stage-by-stage cleanup:**
+  1. Delete `$WORK_DIR/extracted_json` after tokenization succeeds.
+  2. Delete `cooccurrence.bin` immediately after `shuffle` succeeds and passes non-zero size verification.
+  3. After final sign-off, delete `cooccurrence.shuf.bin`, tokenized corpus, and the `4.31 GB` `.xml.bz2` dump, keeping only `artifacts/itwiki_2026_glove_50d/` (`vectors_50d.txt.gz`, `vocab.txt`, `train.log`, `manifest.json`).
+- **Compute policy:** The login node (`hpc.dipsen.unitn.it`) is used strictly for downloads, `uv sync`, and `sbatch` submission (no WAN on compute nodes). All compilation, checks, checksums, smoke tests, preprocessing, and training run exclusively on `--partition=all-compute-cpu` with `export UV_NO_SYNC=1`.
+
+## Upstream Notes (Preserved)
+
+### Data source
 
 The source for the data is the Italian Wikipedia, downloaded from [Wikipedia Dumps](https://dumps.wikimedia.org/itwiki/).
 
-## Preprocessing
+### Preprocessing
 
-The goal is to produce a single text file with the content of the Wikipedia pages, with a whitespaced tokenization. Usually for the tokenization the approach is to remove punctuation, but I want to get word embeddings also for punctuation (because I don't want to discard any information provided by an input sentence). For producing this type of input, and also because I want to have an alignement between the tokenization used to train word embeddings and the tokenization I am using at runtime, I chose to use [SpaCy](https://spacy.io/) for its great power and speed. SpaCy comes with word embeddings of this kind for the English language.
+The goal is to produce a single text file with the content of the Wikipedia pages, with whitespace-separated tokenization that preserves punctuation and casing using [spaCy](https://spacy.io/) (`spacy.blank("it")`).
 
-Two types of preprocessing have been tried:
+### Training word embeddings
 
-1. using [spacy-dev-resources](https://github.com/explosion/spacy-dev-resources)
-2. using [wikiextractor](https://github.com/attardi/wikiextractor/) + [SpaCy](https://spacy.io/) for tokenization
-
-## Training word embeddings
-
-GloVe is used to produce a text file that contains:
+GloVe produces a text file containing:
 
 ```text
 number_of_vectors vector_length
@@ -24,29 +63,9 @@ WORD2 values_of_word_2
 ...
 ```
 
-## Preparing SpaCy vectors
+### Evaluation
 
-From the representation of word embeddings in text file, a binary representation is built, ready to be loaded into SpaCy.
-
-The whole SpaCy model (a blank italian nlp + the word vectors) is saved and packaged using the script number 3.
-
-# Using the model
-
-Option 1: do the preceding steps to train the vectors and then load the vectors with `nlp.vocab.vectors.from_disk('path')`.
-
-Option 2: install with pip the complete model from [the latest release](https://github.com/MartinoMensio/it_vectors_wiki_spacy/releases/v1.0.1/) with the following command:
-
-```bash
-pip install -U https://github.com/MartinoMensio/it_vectors_wiki_spacy/releases/download/v1.0.1/it_vectors_wiki_lg-1.0.1.tar.gz
-```
-
-then simply load the model in SpaCy with `nlp = spacy.load('it_vectors_wiki_lg')`.
-
-If you want to use the vectors in another environment (outside SpaCy) you can find the raw embeddings in the [vectors-1.0 release](https://github.com/MartinoMensio/it_vectors_wiki_spacy/releases/vectors-1.0/) which contains
-
-## Evaluation
-
-The `questions-words-ITA.txt` come from http://hlt.isti.cnr.it/wordembeddings/ as part of the paper:
+`questions-words-ITA.txt` comes from http://hlt.isti.cnr.it/wordembeddings/ as part of:
 
 ```bibtex
 @inproceedings{berardi2015word,
@@ -57,4 +76,4 @@ The `questions-words-ITA.txt` come from http://hlt.isti.cnr.it/wordembeddings/ a
 }
 ```
 
-The preprocessing + the new dump of wikipedia gives the following results (script `accuracy.py`): 58.14% that seems an improvement with respect to the scores in the paper.
+Upstream reported `58.14%` accuracy on their 300D model using the legacy `accuracy.py` script (which is incompatible with `gensim` 4.x; use `KeyedVectors.evaluate_word_analogies` instead).

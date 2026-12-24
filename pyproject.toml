@@ -1,0 +1,12 @@
+[project]
+name = "it-vectors-wiki-spacy"
+version = "0.1.0"
+description = "Modernized Italian Wikipedia GloVe 50D pipeline forked from MartinoMensio/it_vectors_wiki_spacy"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "wikiextractor==3.1.0",
+    "spacy>=3.7,<4",
+    "gensim>=4.3",
+    "numpy",
+    "tqdm",
+]

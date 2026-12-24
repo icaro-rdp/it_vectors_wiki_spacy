@@ -1,3 +1,9 @@
 data/
 
 venv/**
+.venv/
+work/
+artifacts/
+__pycache__/
+*.pyc
+.DS_Store
