@@ -64,13 +64,21 @@ sbatch slurm/preprocess_wiki.slurm
 
 ### Training word embeddings
 
-GloVe produces a text file containing:
+The DIPSEN HPC training pipeline ([`slurm/train_glove_50d.slurm`](slurm/train_glove_50d.slurm)) compiles pinned `stanfordnlp/GloVe` (`52f7dbc5`) with `gnu15/15.2.0` and portable `-march=x86-64-v2` into a job-local build directory, enforces the `>= 130 GB` free-space guard, executes all four stages (`vocab_count`, `cooccur`, `shuffle` with immediate `cooccurrence.bin` cleanup, `glove`), compresses output via `pigz`, and validates vectors plus writes `manifest.json` using [`validate_glove_vectors.py`](validate_glove_vectors.py):
+
+```bash
+mkdir -p logs
+sbatch slurm/train_glove_50d.slurm
+```
+
+GloVe produces a text file (saved compressed as `artifacts/itwiki_2026_glove_50d/vectors_50d.txt.gz`) containing:
 
 ```text
 number_of_vectors vector_length
 WORD1 values_of_word_1
 WORD2 values_of_word_2
 ...
+<unk> values_of_unk
 ```
 
 ### Evaluation
