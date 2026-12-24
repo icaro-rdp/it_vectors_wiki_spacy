@@ -21,7 +21,7 @@ This fork modernizes the extraction, tokenization, and GloVe training pipeline t
 - **Last-Modified:** `Tue, 01 Dec 2026 19:38:48 GMT`
 - **MediaWiki / schema:** `1.48.0-wmf.6`, `export-0.11`
 - **Official Wikimedia SHA-1:** `fd849d2ca2b72c1b20d02e8b3e8e4e55106b2dab`
-- **SHA-256:** *(pending verification on DIPSEN compute node)*
+- **SHA-256:** `0452b62b1d9463a53615a5929b41a29870836202058999e1d8caa82695c97b61` (verified on DIPSEN `all-compute-cpu`)
 
 ## Native 50D GloVe Recipe
 
