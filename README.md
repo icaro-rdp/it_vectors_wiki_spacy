@@ -50,7 +50,17 @@ The source for the data is the Italian Wikipedia, downloaded from [Wikipedia Dum
 
 ### Preprocessing
 
-The goal is to produce a single text file with the content of the Wikipedia pages, with whitespace-separated tokenization that preserves punctuation and casing using [spaCy](https://spacy.io/) (`spacy.blank("it")`).
+The modernized pipeline ([`preprocess_wiki.py`](preprocess_wiki.py), launched via [`slurm/preprocess_wiki.slurm`](slurm/preprocess_wiki.slurm)) replaces the legacy `1a_preprocessing.sh` / `1b_preprocessing.sh` / `tokenization.py` scripts (kept for upstream provenance) with:
+
+- **Extraction:** streams the XML/`.xml.bz2` dump into `wikiextractor==3.1.0` (`--json --no-templates --discard_empty --html-safe "" --bytes 100M --processes "$SLURM_CPUS_PER_TASK" /dev/stdin`), preserving `title` + `text` across all `wiki_*` shards.
+- **Italian apostrophe (`{{'}}`) normalization:** `{{'}}` appears 115,508 times across 64,048 `ns=0` articles (3.205%) in `itwiki-20261201`. Streaming `--no-templates` strips it (fusing `Larmonium`), while replacing it with a literal `'` breaks MediaWiki italic `''` parsing. The pipeline substitutes `{{'}}` with private-use sentinel `U+E000` before `wikiextractor`, then restores `'` before `spacy.blank("it")` tokenization and asserts zero leaked `U+E000`.
+- **Entity cleanup:** passes `--html-safe ""` to `wikiextractor` and runs `html.unescape()` on both `title` and `text` before tokenization so XML entities such as `&amp;` do not leak into the corpus.
+- **Tokenization & cleanup:** runs `spacy.blank("it")` (`nlp.make_doc(line)`) in parallel across all extracted shards (pool sized from `SLURM_CPUS_PER_TASK`), writes `$WORK_DIR/wiki_it_2026_tokenized.txt` + `$WORK_DIR/preprocess_stats.json`, verifies byte totals and markup-leak counts, and deletes `$WORK_DIR/extracted_json` and `$WORK_DIR/tokenized_shards` once verified.
+
+```bash
+mkdir -p logs
+sbatch slurm/preprocess_wiki.slurm
+```
 
 ### Training word embeddings
 

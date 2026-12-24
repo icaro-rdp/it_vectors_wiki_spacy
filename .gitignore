@@ -4,6 +4,9 @@ venv/**
 .venv/
 work/
 artifacts/
+logs/
+*.out
+*.err
 __pycache__/
 *.pyc
 .DS_Store
