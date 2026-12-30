@@ -4,6 +4,21 @@ Public MIT fork [`icaro-rdp/it_vectors_wiki_spacy`](https://github.com/icaro-rdp
 
 This fork modernizes the extraction, tokenization, and GloVe training pipeline to produce native **50-dimensional** cased Italian Wikipedia GloVe vectors (`itwiki_2026_glove_50d`) on DIPSEN HPC (`all-compute-cpu`, pure CPU).
 
+## Pretrained Models & Citation
+
+Pretrained native **25D, 50D, 100D, 200D, and 300D** Italian Wikipedia (`itwiki-20261201`) GloVe vectors and benchmark results are published on Hugging Face: [`igher-rdp/itwiki-2026-glove`](https://huggingface.co/igher-rdp/itwiki-2026-glove) (DOI: `10.57967/hf/12910`).
+
+```bibtex
+@misc{icaro_re_depaolini_2026,
+	author       = { Icaro Re Depaolini },
+	title        = { itwiki-2026-glove (Revision 38f8a23) },
+	year         = 2026,
+	url          = { https://huggingface.co/igher-rdp/itwiki-2026-glove },
+	doi          = { 10.57967/hf/12910 },
+	publisher    = { Hugging Face }
+}
+```
+
 ## Pinned Dependencies & Provenance
 
 | Component | Source / Pin | License | Notes |
