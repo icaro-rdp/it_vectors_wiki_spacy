@@ -34,18 +34,20 @@ export NUMEXPR_NUM_THREADS=1
 
 REPO_DIR="${SLURM_SUBMIT_DIR:-$HOME/icaro_projects/it_vectors_wiki_spacy}"
 WORK_DIR="${WORK_DIR:-$HOME/icaro_projects/it_vectors_wiki_spacy/work}"
-ARTIFACT_DIR="${ARTIFACT_DIR:-$REPO_DIR/artifacts/itwiki_2026_glove_50d}"
+VECTOR_SIZE="${VECTOR_SIZE:-50}"
+MODEL_NAME="${MODEL_NAME:-itwiki_2026_glove_${VECTOR_SIZE}d}"
+ARTIFACT_DIR="${ARTIFACT_DIR:-$REPO_DIR/artifacts/${MODEL_NAME}}"
+SKIP_COOCCUR="${SKIP_COOCCUR:-0}"
+SHARED_VOCAB_FILE="${SHARED_VOCAB_FILE:-$REPO_DIR/artifacts/itwiki_2026_glove_50d/vocab.txt}"
 CORPUS="${CORPUS:-$WORK_DIR/wiki_it_2026_tokenized.txt}"
 PREPROCESS_STATS="${PREPROCESS_STATS:-$WORK_DIR/preprocess_stats.json}"
 DUMP_PATH="${DUMP_PATH:-$WORK_DIR/raw/itwiki-20261201-pages-articles.xml.bz2}"
 DUMP_ID="${DUMP_ID:-itwiki-20261201}"
 DUMP_SHA1="${DUMP_SHA1:-fd849d2ca2b72c1b20d02e8b3e8e4e55106b2dab}"
 DUMP_SHA256="${DUMP_SHA256:-0452b62b1d9463a53615a5929b41a29870836202058999e1d8caa82695c97b61}"
-MODEL_NAME="${MODEL_NAME:-itwiki_2026_glove_50d}"
 
 MIN_FREE_GB="${MIN_FREE_GB:-130}"
 CPU_ARCH_FLAGS="${CPU_ARCH_FLAGS:--march=x86-64-v2}"
-VECTOR_SIZE="${VECTOR_SIZE:-50}"
 VOCAB_MIN_COUNT="${VOCAB_MIN_COUNT:-5}"
 WINDOW_SIZE="${WINDOW_SIZE:-15}"
 X_MAX="${X_MAX:-10}"
@@ -86,9 +88,20 @@ if (( AVAIL_GB < MIN_FREE_GB )); then
     exit 1
 fi
 
-if [[ ! -s "$CORPUS" ]]; then
-    echo "ERROR: Tokenized corpus missing or empty: $CORPUS" >&2
-    exit 1
+if [[ "$SKIP_COOCCUR" == "1" ]]; then
+    if [[ ! -s "$SHARED_VOCAB_FILE" ]]; then
+        echo "ERROR: SKIP_COOCCUR=1 but shared vocab file missing or empty: $SHARED_VOCAB_FILE" >&2
+        exit 1
+    fi
+    if [[ ! -s "$COOCCURRENCE_SHUF_FILE" ]]; then
+        echo "ERROR: SKIP_COOCCUR=1 but cooccurrence.shuf.bin missing or empty: $COOCCURRENCE_SHUF_FILE" >&2
+        exit 1
+    fi
+else
+    if [[ ! -s "$CORPUS" ]]; then
+        echo "ERROR: Tokenized corpus missing or empty: $CORPUS" >&2
+        exit 1
+    fi
 fi
 
 for tool in gcc pigz git; do
@@ -148,52 +161,80 @@ CMD_GLOVE="$BUILD_DIR/glove -save-file $SAVE_FILE_PREFIX -threads $NUM_THREADS -
     echo "build_seconds=${BUILD_SECONDS}"
 } > "$TRAIN_LOG"
 
-# Stage 1: vocab_count
-echo "[$(date -u +%H:%M:%S)] Stage 1/4: vocab_count" | tee -a "$TRAIN_LOG"
-STAGE_START=$SECONDS
-{ "$BUILD_DIR/vocab_count" -min-count "$VOCAB_MIN_COUNT" -verbose "$VERBOSE" < "$CORPUS" > "$VOCAB_FILE"; } 2>&1 | tee -a "$TRAIN_LOG"
-VOCAB_SECONDS=$(( SECONDS - STAGE_START ))
+if [[ "$SKIP_COOCCUR" == "1" ]]; then
+    if [[ "$SHARED_VOCAB_FILE" != "$VOCAB_FILE" ]]; then
+        cp "$SHARED_VOCAB_FILE" "$VOCAB_FILE"
+    fi
+    if [[ ! -s "$VOCAB_FILE" ]]; then
+        echo "ERROR: vocab.txt is missing or empty" >&2
+        exit 1
+    fi
+    if grep -q '^<unk> ' "$VOCAB_FILE"; then
+        echo "ERROR: Literal '<unk>' token found in $VOCAB_FILE; glove.c save_params will reject it" >&2
+        exit 1
+    fi
+    VOCAB_COUNT=$(wc -l < "$VOCAB_FILE")
+    COOCCUR_BYTES=$(stat -c %s "$COOCCURRENCE_SHUF_FILE")
+    if (( COOCCUR_BYTES <= 0 || COOCCUR_BYTES % 16 != 0 )); then
+        echo "ERROR: Invalid cooccurrence.shuf.bin byte size: ${COOCCUR_BYTES}" >&2
+        exit 1
+    fi
+    COOCCUR_RECORDS=$(( COOCCUR_BYTES / 16 ))
+    VOCAB_SECONDS=0
+    COOCCUR_SECONDS=0
+    SHUFFLE_SECONDS=0
+    CMD_VOCAB="skipped (reused shared vocab.txt and cooccurrence.shuf.bin from 50D run)"
+    CMD_COOCCUR="skipped (reused shared vocab.txt and cooccurrence.shuf.bin from 50D run)"
+    CMD_SHUFFLE="skipped (reused shared vocab.txt and cooccurrence.shuf.bin from 50D run)"
+    echo "[$(date -u +%H:%M:%S)] Stage 1-3 skipped: reusing shared vocab.txt (vocab_size=${VOCAB_COUNT}) and cooccurrence.shuf.bin (bytes=${COOCCUR_BYTES}, records=${COOCCUR_RECORDS})" | tee -a "$TRAIN_LOG"
+else
+    # Stage 1: vocab_count
+    echo "[$(date -u +%H:%M:%S)] Stage 1/4: vocab_count" | tee -a "$TRAIN_LOG"
+    STAGE_START=$SECONDS
+    { "$BUILD_DIR/vocab_count" -min-count "$VOCAB_MIN_COUNT" -verbose "$VERBOSE" < "$CORPUS" > "$VOCAB_FILE"; } 2>&1 | tee -a "$TRAIN_LOG"
+    VOCAB_SECONDS=$(( SECONDS - STAGE_START ))
 
-if [[ ! -s "$VOCAB_FILE" ]]; then
-    echo "ERROR: vocab.txt is missing or empty" >&2
-    exit 1
+    if [[ ! -s "$VOCAB_FILE" ]]; then
+        echo "ERROR: vocab.txt is missing or empty" >&2
+        exit 1
+    fi
+    if grep -q '^<unk> ' "$VOCAB_FILE"; then
+        echo "ERROR: Literal '<unk>' token found in $VOCAB_FILE; glove.c save_params will reject it" >&2
+        exit 1
+    fi
+    VOCAB_COUNT=$(wc -l < "$VOCAB_FILE")
+    echo "[$(date -u +%H:%M:%S)] vocab_count done in ${VOCAB_SECONDS}s (vocab_size=${VOCAB_COUNT})" | tee -a "$TRAIN_LOG"
+
+    # Stage 2: cooccur
+    echo "[$(date -u +%H:%M:%S)] Stage 2/4: cooccur" | tee -a "$TRAIN_LOG"
+    STAGE_START=$SECONDS
+    { "$BUILD_DIR/cooccur" -memory "$MEMORY" -vocab-file "$VOCAB_FILE" -verbose "$VERBOSE" -window-size "$WINDOW_SIZE" -overflow-file "$OVERFLOW_PREFIX" < "$CORPUS" > "$COOCCURRENCE_FILE"; } 2>&1 | tee -a "$TRAIN_LOG"
+    COOCCUR_SECONDS=$(( SECONDS - STAGE_START ))
+
+    COOCCUR_BYTES=$(stat -c %s "$COOCCURRENCE_FILE")
+    if (( COOCCUR_BYTES <= 0 || COOCCUR_BYTES % 16 != 0 )); then
+        echo "ERROR: Invalid cooccurrence.bin byte size: ${COOCCUR_BYTES}" >&2
+        exit 1
+    fi
+    COOCCUR_RECORDS=$(( COOCCUR_BYTES / 16 ))
+    echo "[$(date -u +%H:%M:%S)] cooccur done in ${COOCCUR_SECONDS}s (bytes=${COOCCUR_BYTES}, records=${COOCCUR_RECORDS})" | tee -a "$TRAIN_LOG"
+    df -BG "$WORK_DIR" | tee -a "$TRAIN_LOG"
+
+    # Stage 3: shuffle + immediate cooccurrence.bin cleanup
+    echo "[$(date -u +%H:%M:%S)] Stage 3/4: shuffle" | tee -a "$TRAIN_LOG"
+    STAGE_START=$SECONDS
+    { "$BUILD_DIR/shuffle" -memory "$MEMORY" -verbose "$VERBOSE" -temp-file "$TEMP_SHUFFLE_PREFIX" < "$COOCCURRENCE_FILE" > "$COOCCURRENCE_SHUF_FILE"; } 2>&1 | tee -a "$TRAIN_LOG"
+    SHUFFLE_SECONDS=$(( SECONDS - STAGE_START ))
+
+    SHUF_BYTES=$(stat -c %s "$COOCCURRENCE_SHUF_FILE")
+    if (( SHUF_BYTES <= 0 || SHUF_BYTES != COOCCUR_BYTES )); then
+        echo "ERROR: cooccurrence.shuf.bin byte size (${SHUF_BYTES}) != cooccurrence.bin (${COOCCUR_BYTES})" >&2
+        exit 1
+    fi
+    rm -f "$COOCCURRENCE_FILE"
+    echo "[$(date -u +%H:%M:%S)] shuffle done in ${SHUFFLE_SECONDS}s (bytes=${SHUF_BYTES}); deleted cooccurrence.bin" | tee -a "$TRAIN_LOG"
+    df -BG "$WORK_DIR" | tee -a "$TRAIN_LOG"
 fi
-if grep -q '^<unk> ' "$VOCAB_FILE"; then
-    echo "ERROR: Literal '<unk>' token found in $VOCAB_FILE; glove.c save_params will reject it" >&2
-    exit 1
-fi
-VOCAB_COUNT=$(wc -l < "$VOCAB_FILE")
-echo "[$(date -u +%H:%M:%S)] vocab_count done in ${VOCAB_SECONDS}s (vocab_size=${VOCAB_COUNT})" | tee -a "$TRAIN_LOG"
-
-# Stage 2: cooccur
-echo "[$(date -u +%H:%M:%S)] Stage 2/4: cooccur" | tee -a "$TRAIN_LOG"
-STAGE_START=$SECONDS
-{ "$BUILD_DIR/cooccur" -memory "$MEMORY" -vocab-file "$VOCAB_FILE" -verbose "$VERBOSE" -window-size "$WINDOW_SIZE" -overflow-file "$OVERFLOW_PREFIX" < "$CORPUS" > "$COOCCURRENCE_FILE"; } 2>&1 | tee -a "$TRAIN_LOG"
-COOCCUR_SECONDS=$(( SECONDS - STAGE_START ))
-
-COOCCUR_BYTES=$(stat -c %s "$COOCCURRENCE_FILE")
-if (( COOCCUR_BYTES <= 0 || COOCCUR_BYTES % 16 != 0 )); then
-    echo "ERROR: Invalid cooccurrence.bin byte size: ${COOCCUR_BYTES}" >&2
-    exit 1
-fi
-COOCCUR_RECORDS=$(( COOCCUR_BYTES / 16 ))
-echo "[$(date -u +%H:%M:%S)] cooccur done in ${COOCCUR_SECONDS}s (bytes=${COOCCUR_BYTES}, records=${COOCCUR_RECORDS})" | tee -a "$TRAIN_LOG"
-df -BG "$WORK_DIR" | tee -a "$TRAIN_LOG"
-
-# Stage 3: shuffle + immediate cooccurrence.bin cleanup
-echo "[$(date -u +%H:%M:%S)] Stage 3/4: shuffle" | tee -a "$TRAIN_LOG"
-STAGE_START=$SECONDS
-{ "$BUILD_DIR/shuffle" -memory "$MEMORY" -verbose "$VERBOSE" -temp-file "$TEMP_SHUFFLE_PREFIX" < "$COOCCURRENCE_FILE" > "$COOCCURRENCE_SHUF_FILE"; } 2>&1 | tee -a "$TRAIN_LOG"
-SHUFFLE_SECONDS=$(( SECONDS - STAGE_START ))
-
-SHUF_BYTES=$(stat -c %s "$COOCCURRENCE_SHUF_FILE")
-if (( SHUF_BYTES <= 0 || SHUF_BYTES != COOCCUR_BYTES )); then
-    echo "ERROR: cooccurrence.shuf.bin byte size (${SHUF_BYTES}) != cooccurrence.bin (${COOCCUR_BYTES})" >&2
-    exit 1
-fi
-rm -f "$COOCCURRENCE_FILE"
-echo "[$(date -u +%H:%M:%S)] shuffle done in ${SHUFFLE_SECONDS}s (bytes=${SHUF_BYTES}); deleted cooccurrence.bin" | tee -a "$TRAIN_LOG"
-df -BG "$WORK_DIR" | tee -a "$TRAIN_LOG"
 
 # Stage 4: glove
 echo "[$(date -u +%H:%M:%S)] Stage 4/4: glove" | tee -a "$TRAIN_LOG"

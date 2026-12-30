@@ -71,6 +71,19 @@ module load gnu15/15.2.0
 mkdir -p work/glove_build logs
 make -C GloVe BUILDDIR="$PWD/work/glove_build" CPU_ARCHITECTURE_FLAGS="-march=x86-64-v2"
 sbatch slurm/train_glove_50d.slurm
+
+# Reuse shared vocab.txt + work/cooccurrence.shuf.bin for additional dimensions in parallel:
+sbatch --job-name=itwiki_glove_25d --cpus-per-task=16 --mem=16G --time=02:00:00 \
+  --export=ALL,VECTOR_SIZE=25,SKIP_COOCCUR=1 slurm/train_glove_50d.slurm
+sbatch --job-name=itwiki_glove_100d --cpus-per-task=16 --mem=16G --time=03:00:00 \
+  --export=ALL,VECTOR_SIZE=100,SKIP_COOCCUR=1 slurm/train_glove_50d.slurm
+sbatch --job-name=itwiki_glove_200d --cpus-per-task=32 --mem=24G --time=04:00:00 \
+  --export=ALL,VECTOR_SIZE=200,SKIP_COOCCUR=1 slurm/train_glove_50d.slurm
+sbatch --job-name=itwiki_glove_300d --cpus-per-task=32 --mem=32G --time=05:00:00 \
+  --export=ALL,VECTOR_SIZE=300,SKIP_COOCCUR=1 slurm/train_glove_50d.slurm
+
+# Benchmark any trained dimension on questions-words-ITA.txt (3 configs + nearest neighbors):
+sbatch --export=ALL,VECTOR_SIZE=50 slurm/evaluate_analogies.slurm
 ```
 
 GloVe produces a text file (saved compressed as `artifacts/itwiki_2026_glove_50d/vectors_50d.txt.gz`) containing:
