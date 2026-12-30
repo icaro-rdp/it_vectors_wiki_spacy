@@ -84,6 +84,9 @@ sbatch --job-name=itwiki_glove_300d --cpus-per-task=32 --mem=32G --time=05:00:00
 
 # Benchmark any trained dimension on questions-words-ITA.txt (3 configs + nearest neighbors):
 sbatch --export=ALL,VECTOR_SIZE=50 slurm/evaluate_analogies.slurm
+
+# Run Tier A intrinsic benchmarks (SimLex-999-IT, WS353-IT, SemEval-17 IT, RG-65-IT, MC-30-IT, isotropy, RDM):
+sbatch slurm/evaluate_intrinsic.slurm
 ```
 
 GloVe produces a text file (saved compressed as `artifacts/itwiki_2026_glove_50d/vectors_50d.txt.gz`) containing:
