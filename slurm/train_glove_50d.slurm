@@ -253,8 +253,8 @@ fi
     --dump-sha256 "$DUMP_SHA256" \
     --fork-commit "$FORK_COMMIT" \
     --glove-commit "$GLOVE_COMMIT" \
-    --gcc-version "$GCC_VERSION" \
-    --cpu-arch-flags "$CPU_ARCH_FLAGS" \
+    --gcc-version="$GCC_VERSION" \
+    --cpu-arch-flags="$CPU_ARCH_FLAGS" \
     --slurm-job-id "$JOB_ID" \
     --node-list "$NODE_NAME" \
     --num-threads "$NUM_THREADS" \
