@@ -116,7 +116,7 @@ WORD2 values_of_word_2
 
 ### Evaluation
 
-`questions-words-ITA.txt` comes from http://hlt.isti.cnr.it/wordembeddings/ as part of:
+`questions-words-ITA.txt` originates from [`diegma/italian-word-analogy`](https://github.com/diegma/italian-word-analogy) (http://hlt.isti.cnr.it/wordembeddings/) as part of:
 
 ```bibtex
 @inproceedings{berardi2015word,
@@ -127,4 +127,6 @@ WORD2 values_of_word_2
 }
 ```
 
-Upstream reported `58.14%` accuracy on their 300D model using the legacy `accuracy.py` script (which is incompatible with `gensim` 4.x; use `KeyedVectors.evaluate_word_analogies` instead).
+**Dataset typo fix:** In `: family`, the upstream file contains the typo `nonnno` (triple `n`) instead of `nonno` on 39 lines (40 token occurrences), causing 100% of the section's OOV errors. This fork corrects `nonnno` → `nonno` while preserving all `19,791` original questions (including the 5 upstream `a b a b` self-duplicate lines).
+
+Upstream reported `58.14%` accuracy on their 300D model using the original unedited file and legacy `accuracy.py` script (which is incompatible with `gensim` 4.x; use `KeyedVectors.evaluate_word_analogies` / `evaluate_analogies.py` instead).
